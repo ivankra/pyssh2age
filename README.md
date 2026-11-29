@@ -1,102 +1,93 @@
-# ssh-to-age
+# pyssh2age
 
-Convert SSH Ed25519 keys to [age](https://github.com/FiloSottile/age) keys.
-This is useful for usage in [sops-nix](https://github.com/Mic92/sops-nix) and
-[sops](https://github.com/mozilla/sops)
+Convert SSH Ed25519 keys to [age](https://github.com/FiloSottile/age) keys,
+e.g. for [sops](https://github.com/getsops/sops) or [sops-nix](https://github.com/Mic92/sops-nix).
+
+A single-file pure-Python port of [ssh-to-age](https://github.com/Mic92/ssh-to-age) that produces the same keys.
+Python 3.9+, using only the standard library and `ssh-keygen` to decrypt passphrase-protected keys.
+
+The conversion is the standard Ed25519 → X25519 mapping
+([explained here](https://blog.filippo.io/using-ed25519-keys-for-encryption/)):
+the age secret is `sha512(seed)[:32]`, and the age public key is the Montgomery
+u-coordinate of the Ed25519 public point, `u = (1 + y) / (1 - y)`.
+
+## Install
+
+```console
+$ pipx install pyssh2age    # or: uv tool install pyssh2age
+```
+
+This installs the `pyssh2age` command and `ssh-to-age` alias.
+Or copy [`src/pyssh2age.py`](https://github.com/ivankra/pyssh2age/blob/main/src/pyssh2age.py) anywhere and run it.
 
 ## Usage
 
-- Exports the private key:
-
 ```console
-$ ssh-to-age -private-key -i $HOME/.ssh/id_ed25519 -o key.txt
-$ cat key.txt
- AGE-SECRET-KEY-1K3VN4N03PTHJWSJSCCMQCN33RY5FSKQPJ4KRRTG3JMQUYE0TUSEQEDH6V8
+$ cat ~/.ssh/id_ed25519.pub | pyssh2age
+age17044m9u...
+
+$ pyssh2age -i ~/.ssh/id_ed25519.pub
+age17044m9u...
+
+$ ssh-keyscan host1 host2 | pyssh2age    # or authorized_keys, known_hosts
+skipped key: got ssh-rsa key type, but only ed25519 keys are supported
+age1hjm3au...
+age1v8zjc4...
+
+$ pyssh2age --private-key -i ~/.ssh/id_ed25519 -o key.txt    # see Security below
 ```
 
-If your private key is encrypted, pipe the passphrase via `-stdinpass`:
+Decrypting passphrase-protected private keys needs a Unix-like system;
+everything else also works on Windows.
+
+For a passphrase-protected key you're prompted on the terminal. In scripts,
+use `--stdinpass` or `SSH_TO_AGE_PASSPHRASE`:
 
 ```console
-$ systemd-ask-password | ssh-to-age -private-key -stdinpass -i $HOME/.ssh/id_ed25519 -o key.txt
-$ security find-generic-password -w -s 'SSH Key Passphrase' | ssh-to-age -private-key -stdinpass -i $HOME/.ssh/id_ed25519 -o key.txt
+$ systemd-ask-password | pyssh2age --private-key --stdinpass -i ~/.ssh/id_ed25519 -o key.txt
 ```
 
-Alternatively, pass it via `SSH_TO_AGE_PASSPHRASE` environment variable.
+The age identity file (`-o`) is created with mode 0600, atomically replacing
+any existing file. As in the Go version, options work with one or two dashes.
 
-> [!NOTE]
-> Go's `golang.org/x/crypto/ssh` can only decrypt OpenSSH private keys that
-> use the `aes256-ctr` or `aes256-cbc` cipher. If your key was generated with
-> `ssh-keygen -Z chacha20-poly1305@openssh.com` (or `aes*-gcm@openssh.com`),
-> `ssh-to-age` will fail with `unknown cipher` / `parse error in message type 0`.
-> Re-encrypt a copy of the key with a supported cipher (the Ed25519 key
-> material and thus the resulting age key stay identical):
->
-> ```console
-> $ install -m600 $HOME/.ssh/id_ed25519 /tmp/id_ed25519
-> $ ssh-keygen -p -f /tmp/id_ed25519 -Z aes256-ctr
-> $ ssh-to-age -private-key -i /tmp/id_ed25519 -o key.txt
-> $ rm /tmp/id_ed25519
-> ```
+## Library
 
-- Exports the public key:
+```python
+import pyssh2age
+
+pyssh2age.ssh_public_key_to_age("ssh-ed25519 AAAA... me@host")    # "age1..."
+pyssh2age.ssh_public_keys_to_age(open("authorized_keys").read())  # ["age1...", ...]
+
+key = open("id_ed25519").read()
+try:
+    identity = pyssh2age.ssh_private_key_to_age(key)              # "AGE-SECRET-KEY-1..."
+except pyssh2age.PassphraseRequired:
+    identity = pyssh2age.ssh_private_key_to_age(key, passphrase="...")
+```
+
+Failures raise `ConvertError`; non-Ed25519 keys raise its subclass
+`UnsupportedKeyType`. Lower-level helpers: `ed25519_public_to_x25519`,
+`ed25519_seed_to_x25519`, `x25519_public`, `age_recipient`, `age_identity`.
+
+## Security
+
+- **The age key is as powerful as the SSH key.** The original `id_ed25519` file you
+  derived it from can't be recovered, but it *is* the Ed25519 signing scalar:
+  whoever has it can sign as the SSH key and log in wherever that key is authorized.
+- **Output file is written unencrypted** (as in the Go version),
+  even if the SSH key has a passphrase. Encrypt it with:
+  `pyssh2age --private-key ... | age -p -o key.txt.age`.
+
+## Development
+
+The tests need `ssh-keygen` and `openssl`, and also check results with `age`
+if it's installed:
 
 ```console
-$ ssh-to-age -i $HOME/.ssh/id_ed25519.pub -o pub-key.txt
-$ cat pub-key.txt
-age17044m9wgakla6pzftf4srtl3h5mcsr85jysgt5fg23zpnta8sfdqhzn452
+$ python3 tests/test_pyssh2age.py
+$ GO_SSH_TO_AGE=/path/to/ssh-to-age python3 tests/test_pyssh2age.py    # also compare with the Go version
 ```
 
-ssh-to-age also supports multiple public keys at once seperated by newlines and ignores unless ssh keys that are not in the ed25519 format. This makes it suiteable in combination with `ssh-keyscan`:
+## License
 
-```console
-$ ssh-keyscan eve.thalheim.io eva.thalheim.io | ssh-to-age
-# eve.thalheim.io:22 SSH-2.0-OpenSSH_8.6
-...
-age1hjm3aujg9e79f5yth8a2cejzdjg5n9vnu96l05p70uvfpeltnpms7yy3pp
-age1v8zjc47jmlqwefyu66s0d4ke98qr4vnuj3cpvs4z9npfdw833dxqwjrhzv
-```
-
-## Security considerations
-
-`ssh-to-age` deterministically derives an X25519 (age) key from an Ed25519 SSH
-key using the standard Ed25519-to-X25519 birational map (see
-[Filippo Valsorda's write-up](https://blog.filippo.io/using-ed25519-keys-for-encryption/)):
-
-- The age private scalar is `sha512(seed)[:32]` — the same scalar Ed25519
-  itself derives from the seed per RFC 8032. No new key material is generated.
-- The age public key is the Montgomery form of the Ed25519 public point.
-- The mapping is **deterministic** in one direction only. You cannot recover
-  the original SSH private key from an age key: SHA-512 is one-way, and the
-  OpenSSH key file (seed, nonce-generation half of the hash, optional
-  passphrase-based encryption) cannot be reconstructed from the X25519 scalar.
-- The age key does **not** grant SSH authentication — Ed25519 signing also
-  requires the raw seed, which is not recoverable from the age key.
-
-### Storing a derived age key on disk
-
-A common pattern is using a passphrase-protected SSH key together with an
-unencrypted age key for `sops` / `sops-nix`. Be aware that:
-
-- An attacker with read access to the age key file can decrypt every secret
-  encrypted to the derived age public key. This bypasses the passphrase
-  protection of the SSH key *for decryption purposes*.
-- SSH authentication itself remains protected by the passphrase.
-
-If you want the age key to inherit the at-rest protection of your SSH key,
-do **not** derive it from that SSH key. Generate a dedicated age identity and
-protect it separately — for example with
-[`age-plugin-yubikey`](https://github.com/str4d/age-plugin-yubikey),
-[`age-plugin-tpm`](https://github.com/Foxboron/age-plugin-tpm), or by keeping
-it on an encrypted volume that is unlocked on demand.
-
-## Install with nix
-
-```console
-$ nix-shell -p 'import (fetchTarball "https://github.com/Mic92/ssh-to-age/archive/main.tar.gz") {}'
-```
-
-## Install with go
-
-```console
-$ go install github.com/Mic92/ssh-to-age/cmd/ssh-to-age@latest
-```
+MIT. Based on [ssh-to-age](https://github.com/Mic92/ssh-to-age) by Jörg Thalheim.

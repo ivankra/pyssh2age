@@ -1,1 +1,7 @@
-result
+__pycache__/
+*.py[cod]
+/build/
+/dist/
+*.egg-info/
+.venv/
+.pytest_cache/

@@ -1,0 +1,26 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:  # run by release.yml before publishing
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]  # oldest supported, newest
+    runs-on: ubuntu-24.04  # no Python 3.9 builds for newer Ubuntu
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install age (for the round-trip test)
+        run: sudo apt-get update -q && sudo apt-get install -y age
+      - run: python tests/test_pyssh2age.py

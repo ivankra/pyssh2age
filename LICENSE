@@ -1,6 +1,9 @@
 MIT License
 
-Copyright (c) 2022 Jörg Thalheim
+Copyright (c) 2026 Ivan Krasilnikov (Python port)
+Copyright (c) 2022 Jörg Thalheim (ssh-to-age)
+Copyright (c) 2019 Google LLC (bech32)
+Copyright (c) 2017 Takatoshi Nakagawa (bech32)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

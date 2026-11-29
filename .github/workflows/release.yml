@@ -1,55 +1,46 @@
 name: Release
 
+# Push a tag matching __version__ to publish, e.g.:
+#   git tag v1.0.0 && git push origin v1.0.0
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - "*"
+    tags: ["v*"]
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-upload:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v30
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          extra_nix_config: |
-            extra-substituters = https://cache.thalheim.io
-            extra-trusted-public-keys = cache.thalheim.io-1:R7msbosLEZKrxk/lKxf9BTjOOH7Ax3H0Qj0/6wiHOgc=
-
-      - name: Build cross-platform binaries
+          python-version: "3.14"
+      - name: Check that the tag matches __version__
         run: |
-          echo "Building cross-platform binaries..."
-          nix build .#checks.x86_64-linux.cross-build --log-format bar-with-logs
+          version=$(python -c 'import sys; sys.path.insert(0, "src"); import pyssh2age; print(pyssh2age.__version__)')
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+      - run: python -m pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
 
-      - name: Prepare release assets
-        run: |
-          mkdir -p release-assets
-          cp result/* release-assets/
-          cd release-assets
-
-          # List what we're uploading
-          echo "Files to upload:"
-          ls -la
-
-      - name: Upload Release Assets
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd release-assets
-
-          # Get the tag name from the ref
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
-
-          # Create release if it doesn't exist
-          gh release create "$TAG_NAME" --title "$TAG_NAME" --notes "" 2>/dev/null || true
-
-          # Upload all binaries and checksums at once
-          gh release upload "$TAG_NAME" * \
-            --repo "${{ github.repository }}" \
-            --clobber
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi  # must match the trusted publisher configured on PyPI
+    permissions:
+      id-token: write  # OIDC token for PyPI trusted publishing; no API token needed
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

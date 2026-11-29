@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pyssh2age"
+dynamic = ["version"]
+description = "Convert SSH Ed25519 keys to age keys (pure-Python port of ssh-to-age)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Ivan Krasilnikov" }]
+keywords = ["age", "ssh", "ed25519", "x25519", "sops", "sops-nix"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security :: Cryptography",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ivankra/pyssh2age"
+Source = "https://github.com/ivankra/pyssh2age"
+Issues = "https://github.com/ivankra/pyssh2age/issues"
+
+[project.scripts]
+pyssh2age = "pyssh2age:main"
+ssh-to-age = "pyssh2age:main"  # alias for users of the Go version
+
+[tool.hatch.version]
+path = "src/pyssh2age.py"
+
+[tool.hatch.build.targets.wheel]  # a single module: src/pyssh2age.py
+only-include = ["src/pyssh2age.py"]
+sources = ["src"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]
